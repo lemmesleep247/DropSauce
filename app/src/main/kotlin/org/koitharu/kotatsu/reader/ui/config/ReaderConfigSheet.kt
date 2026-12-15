@@ -85,6 +85,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -99,6 +100,7 @@ import org.koitharu.kotatsu.core.nav.AppRouter
 import org.koitharu.kotatsu.core.nav.router
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.prefs.ReaderMode
+import org.koitharu.kotatsu.core.prefs.observeAsFlow
 import org.koitharu.kotatsu.core.ui.sheet.AdaptiveSheetBehavior
 import org.koitharu.kotatsu.core.ui.sheet.BaseAdaptiveSheet
 import org.koitharu.kotatsu.core.ui.sheet.SheetAction
@@ -108,6 +110,7 @@ import org.koitharu.kotatsu.core.ui.sheet.SheetRows
 import org.koitharu.kotatsu.core.ui.util.syncedSliderState
 import org.koitharu.kotatsu.core.util.ext.findParentCallback
 import org.koitharu.kotatsu.databinding.SheetReaderConfigBinding
+import org.koitharu.kotatsu.core.util.ext.isPdfUri
 import org.koitharu.kotatsu.local.data.isEpub
 import org.koitharu.kotatsu.reader.ui.ReaderViewModel
 import org.koitharu.kotatsu.reader.ui.ScreenOrientationHelper
@@ -225,7 +228,12 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
         savedInstanceState: Bundle?,
     ) {
         super.onViewBindingCreated(binding, savedInstanceState)
-        binding.headerBar.setCompactDragHandle()
+        if (viewModel.getMangaOrNull()?.isEpub == true) {
+            val padPx = (10 * resources.displayMetrics.density).roundToInt()
+            binding.headerBar.setCompactDragHandle(topPaddingPx = padPx, bottomPaddingPx = padPx)
+        } else {
+            binding.headerBar.setCompactDragHandle()
+        }
         binding.composeView.setViewCompositionStrategy(
             ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed,
         )
@@ -357,19 +365,38 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 						}
 					},
 				),
-				attachedBelow = true,
 			)
-			Spacer(Modifier.height(2.dp))
-			NavigationSettingsItem(
-				title = stringResource(R.string.settings),
-				subtitle = stringResource(R.string.reader_settings_summary),
-				onClick = {
-					router.openReaderSettings()
-					dismissAllowingStateLoss()
-				},
-				icon = R.drawable.ic_settings,
-				shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 24.dp, bottomEnd = 24.dp),
-			)
+			val isPdf = viewModel.getCurrentPage()?.url?.toUri()?.isPdfUri() == true
+			Spacer(Modifier.height(12.dp))
+			SettingsGroup {
+				if (!isPdf) {
+					item { pos ->
+						val guided by settings.observeAsFlow(AppSettings.KEY_GUIDED_READING) { isGuidedReadingEnabled }
+							.collectAsState(initial = settings.isGuidedReadingEnabled)
+						SwitchSettingsItem(
+							title = stringResource(R.string.guided_reading),
+							subtitle = stringResource(R.string.guided_hint),
+							icon = R.drawable.ic_guided_reading,
+							shape = pos.shape,
+							checked = guided,
+							onCheckedChange = { settings.isGuidedReadingEnabled = it },
+							enabled = currentMode != ReaderMode.WEBTOON,
+						)
+					}
+				}
+				item { pos ->
+					NavigationSettingsItem(
+						title = stringResource(R.string.settings),
+						subtitle = stringResource(R.string.reader_settings_summary),
+						onClick = {
+							router.openReaderSettings()
+							dismissAllowingStateLoss()
+						},
+						icon = R.drawable.ic_settings,
+						shape = pos.shape,
+					)
+				}
+			}
 		}
 	}
 
@@ -906,7 +933,7 @@ class ReaderConfigSheet : BaseAdaptiveSheet<SheetReaderConfigBinding>() {
 						.alpha(if (enabled) 1f else 0.38f),
 				)
 				Spacer(Modifier.width(8.dp))
-				Box(modifier = Modifier.width(176.dp)) {
+				Box(modifier = Modifier.width(216.dp)) {
 					SegmentedRow(
 						labels = choices.map { it.second },
 						selectedIndex = choices.indexOfFirst { it.first == selected },

@@ -28,6 +28,7 @@ import org.koitharu.kotatsu.mihon.model.ExternalRepoInfo
 import org.koitharu.kotatsu.settings.sources.catalog.ExtensionInstallMode
 import org.koitharu.kotatsu.settings.sources.catalog.ExtensionStoreRecord
 import org.koitharu.kotatsu.settings.sources.catalog.ExtensionStoreRegistryState
+import org.koitharu.kotatsu.BuildConfig
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.os.AppIcon
 import org.koitharu.kotatsu.core.model.ContentWarning
@@ -86,6 +87,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 			}
 			if (!isUpdate) {
 				closeTip(TIP_QUICK_ADD)
+				prefs.edit { putString(KEY_LAST_SEEN_VERSION, BuildConfig.VERSION_NAME) } // a fresh install has no "what's new"
 			}
 		}
 		if (!prefs.getBoolean(KEY_PRELOAD_POLICIES_RESET, false)) {
@@ -322,10 +324,6 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 	/** Adult manga are hidden wherever 18+ extensions are. */
 	val isNsfwContentDisabled: Boolean
 		get() = contentFilter < ContentWarning.NSFW
-
-	/** True in "SFW only" mode, where Mixed extensions and all their titles are also hidden. */
-	val isMixedContentDisabled: Boolean
-		get() = contentFilter == ContentWarning.SAFE
 
 	/** Global SFW SQL filter options matching the active [contentFilter] level. */
 	fun effectiveContentFilterOptions(
@@ -635,10 +633,6 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		get() = prefs.getBoolean(KEY_ALL_FAVOURITES_VISIBLE, true)
 		set(value) = prefs.edit { putBoolean(KEY_ALL_FAVOURITES_VISIBLE, value) }
 
-	var isFavouritesTabCountsVisible: Boolean
-		get() = prefs.getBoolean(KEY_FAVOURITES_TAB_COUNTS, true)
-		set(value) = prefs.edit { putBoolean(KEY_FAVOURITES_TAB_COUNTS, value) }
-
 	val isTrackerEnabled: Boolean
 		get() = prefs.getBoolean(KEY_TRACKER_ENABLED, true)
 
@@ -862,7 +856,6 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		get() = prefs.getBoolean(KEY_SHIZUKU_INSTALLER, false)
 		set(value) = prefs.edit {
 			putBoolean(KEY_SHIZUKU_INSTALLER, value)
-			if (!value) putBoolean(KEY_AUTO_UPDATE_EXTENSIONS, false)
 			if (value) putBoolean(KEY_PRIVATE_INSTALLER, false)
 		}
 
@@ -873,9 +866,30 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 			if (value) putBoolean(KEY_SHIZUKU_INSTALLER, false)
 		}
 
+	/** Always on, except in the F-Droid version: F-Droid only allows it when the user asks for it. */
 	var isAutoUpdateExtensionsEnabled: Boolean
-		get() = prefs.getBoolean(KEY_AUTO_UPDATE_EXTENSIONS, false)
+		get() = BuildConfig.FLAVOR != "fdroid" || prefs.getBoolean(KEY_AUTO_UPDATE_EXTENSIONS, false)
 		set(value) = prefs.edit { putBoolean(KEY_AUTO_UPDATE_EXTENSIONS, value) }
+
+	/** The F-Droid version is updated by F-Droid only. */
+	val isAppAutoUpdateEnabled: Boolean
+		get() = BuildConfig.FLAVOR != "fdroid" && prefs.getBoolean(KEY_APP_AUTO_UPDATE, true)
+
+	/** Turning it on also retries a version the user was asked about before. */
+	fun setAppAutoUpdateEnabled(isEnabled: Boolean) = prefs.edit {
+		putBoolean(KEY_APP_AUTO_UPDATE, isEnabled)
+		if (isEnabled) remove(KEY_APP_UPDATE_PROMPTED)
+	}
+
+	/** App update the user was already asked to install, because it can't install by itself here. */
+	var promptedUpdateVersion: String?
+		get() = prefs.getString(KEY_APP_UPDATE_PROMPTED, null)
+		set(value) = prefs.edit { putString(KEY_APP_UPDATE_PROMPTED, value) }
+
+	/** Newest version whose "what's new" was opened or dismissed; null when updating from before it existed. */
+	var lastSeenVersion: String?
+		get() = prefs.getString(KEY_LAST_SEEN_VERSION, null)
+		set(value) = prefs.edit { putString(KEY_LAST_SEEN_VERSION, value) }
 
 	/**
 	 * Last computed "extension updates available" result, persisted like Mihon's extension update
@@ -1054,9 +1068,6 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 	var isExtensionStoreMigrationComplete: Boolean
 		get() = prefs.getBoolean(KEY_EXTENSION_STORE_MIGRATED, false)
 		set(value) = prefs.edit { putBoolean(KEY_EXTENSION_STORE_MIGRATED, value) }
-
-	fun getExtensionStoreLabel(packageName: String, signatures: Collection<String>): String? =
-		getExtensionStoreLabel(packageName) { signatures }
 
 	internal fun getExtensionStoreLabel(
 		packageName: String,
@@ -1681,7 +1692,6 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_DOWNLOADS_METERED_NETWORK = "downloads_metered_network"
 		const val KEY_DOWNLOADS_FORMAT = "downloads_format"
 		const val KEY_ALL_FAVOURITES_VISIBLE = "all_favourites_visible"
-		const val KEY_FAVOURITES_TAB_COUNTS = "favourites_tab_counts"
 		const val KEY_DOH = "doh"
 		const val KEY_MIHON_USER_AGENT = "mihon_user_agent"
 		const val KEY_EXIT_CONFIRM = "exit_confirm"
@@ -1788,6 +1798,9 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_SEARCH_LOCAL_ONLY = "search_local_only"
 		const val KEY_SHIZUKU_INSTALLER = "shizuku_installer"
 		const val KEY_PRIVATE_INSTALLER = "private_installer"
+		const val KEY_APP_AUTO_UPDATE = "app_auto_update"
+		const val KEY_APP_UPDATE_PROMPTED = "app_update_prompted"
+		const val KEY_LAST_SEEN_VERSION = "last_seen_version"
 		const val KEY_AUTO_UPDATE_EXTENSIONS = "auto_update_extensions"
 		const val KEY_EXTENSION_UPDATE_NOTIFICATIONS = "extension_update_notifications"
 		const val KEY_EXTENSION_UPDATES_AVAILABLE = "extension_updates_available"
@@ -1834,6 +1847,8 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 			KEY_EXTENSION_UPDATES_AVAILABLE,
 			KEY_LAST_EXTENSION_UPDATE_NOTIFICATION_TIME,
 			KEY_APP_VERSION,
+			KEY_APP_UPDATE_PROMPTED,
+			KEY_LAST_SEEN_VERSION,
 		)
 
 		/**
@@ -1874,6 +1889,8 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 			KEY_DETAILS_LAST_TAB,
 			KEY_APP_VERSION,
 			KEY_UPDATE_PROMPT_DISMISSED,
+			KEY_APP_UPDATE_PROMPTED,
+			KEY_LAST_SEEN_VERSION,
 			KEY_PRELOAD_POLICIES_RESET,
 		)
 

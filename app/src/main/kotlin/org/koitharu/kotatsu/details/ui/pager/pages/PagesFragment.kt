@@ -26,7 +26,6 @@ import org.koitharu.kotatsu.core.nav.ReaderIntent
 import org.koitharu.kotatsu.core.nav.dismissParentDialog
 import org.koitharu.kotatsu.core.nav.dismissParentSheetWhenCovered
 import org.koitharu.kotatsu.core.nav.router
-import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.core.ui.BaseFragment
 import org.koitharu.kotatsu.core.ui.list.BoundsScrollListener
 import org.koitharu.kotatsu.core.ui.list.ListSelectionController
@@ -65,9 +64,6 @@ class PagesFragment :
 	ListSelectionController.Callback {
 
 	@Inject
-	lateinit var settings: AppSettings
-
-	@Inject
 	lateinit var pageSaveHelperFactory: PageSaveHelper.Factory
 
 	private val parentViewModel by ChaptersPagesViewModel.ActivityVMLazy(this)
@@ -91,9 +87,10 @@ class PagesFragment :
 			parentViewModel.mangaDetails,
 			parentViewModel.readingState,
 			parentViewModel.selectedBranch,
-		) { details, readingState, branch ->
+			parentViewModel.isChaptersReversed,
+		) { details, readingState, branch, isReversed ->
 			if (details != null && (details.isLoaded || details.chapters.isNotEmpty())) {
-				PagesViewModel.State(details.filterChapters(branch), readingState, branch)
+				PagesViewModel.State(details.filterChapters(branch), readingState, branch, isReversed)
 			} else {
 				null
 			}

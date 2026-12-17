@@ -30,6 +30,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.prefs.ReaderMode
+import org.koitharu.kotatsu.core.util.ext.HapticEffect
+import org.koitharu.kotatsu.core.util.ext.hapticFeedback
 import org.koitharu.kotatsu.databinding.ViewGuidedReadingBinding
 import org.koitharu.kotatsu.parsers.model.MangaTag
 import org.koitharu.kotatsu.reader.ui.pager.webtoon.WebtoonImageView
@@ -100,7 +102,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		private var stops = emptyList<Stop>()
 		private var index = 0
 		private var pendingMove = 0
-		// Set when the arrows turned the page: open its first (or, going back, last) bubble once scanned.
+		// Set when the arrows turned the page: going back, the next "previous" starts from its last bubble.
 		private var entering = 0
 		private var enteredAt = 0L
 		private var chapter: Long? = null
@@ -113,6 +115,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 		init {
 			// Holding the number goes back to the whole page; a stray tap does nothing.
 			dock.position.setOnLongClickListener {
+				it.hapticFeedback(HapticEffect.BUBBLE_POP)
 				overview()
 				true
 			}
@@ -142,8 +145,14 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			mode = readerMode
 			// Right-to-left pages move forward with the left arrow.
 			val forward = if (readerMode == ReaderMode.REVERSED) -1 else 1
-			dock.previous.setOnClickListener { move(-forward) }
-			dock.next.setOnClickListener { move(forward) }
+			dock.previous.setOnClickListener {
+				it.hapticFeedback(HapticEffect.BUBBLE_POP)
+				move(-forward)
+			}
+			dock.next.setOnClickListener {
+				it.hapticFeedback(HapticEffect.BUBBLE_POP)
+				move(forward)
+			}
 			dock.previous.contentDescription = root.resources.getString(if (forward < 0) R.string.guided_next else R.string.guided_previous)
 			dock.next.contentDescription = root.resources.getString(if (forward < 0) R.string.guided_previous else R.string.guided_next)
 			// Bubble order follows the comic, not the page-turn direction.
@@ -171,7 +180,7 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 			val scanning = visible.isEmpty() || job?.isActive == true
 			dock.position.text = root.resources.getString(
 				R.string.guided_position,
-				if (index > 0 && stops.isNotEmpty()) index.toString() else "–",
+				if (index in 1..stops.size) index.toString() else "–",
 				if (scanning) "–" else stops.size.toString(),
 			)
 			dock.position.alpha = if (scanning) 0.55f else 1f
@@ -264,9 +273,8 @@ internal class SpeechBubbleZoom(private val root: ViewGroup, private val reader:
 				overview()
 				if (queued != 0) {
 					move(queued)
-				} else if (entered != 0) {
-					if (entered < 0) index = stops.size + 1
-					move(entered)
+				} else if (entered < 0) {
+					index = stops.size + 1
 				}
 			}
 			overview()

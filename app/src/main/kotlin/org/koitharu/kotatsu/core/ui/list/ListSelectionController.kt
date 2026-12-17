@@ -18,6 +18,7 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryOwner
 import kotlinx.coroutines.Dispatchers
 import org.koitharu.kotatsu.core.ui.list.decor.AbstractSelectionItemDecoration
+import org.koitharu.kotatsu.core.ui.util.applySelectionActionLimit
 import org.koitharu.kotatsu.core.util.ext.HapticEffect
 import org.koitharu.kotatsu.core.util.ext.adjustPopupMenuIcons
 import org.koitharu.kotatsu.core.util.ext.hapticFeedback
@@ -57,6 +58,11 @@ class ListSelectionController(
 	fun clear() {
 		decoration.clearSelection()
 		notifySelectionChanged()
+	}
+
+	/** Refreshes the action buttons after the backing list changed under an open selection. */
+	fun invalidate() {
+		actionMode?.invalidate()
 	}
 
 	/** Drops any selected ids that disappeared from the backing list, finishing action mode if none remain. */
@@ -158,7 +164,9 @@ class ListSelectionController(
 
 	override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
 		enableMenuIcons(menu)
-		return callback.onPrepareActionMode(this, mode, menu)
+		val handled = callback.onPrepareActionMode(this, mode, menu)
+		menu.applySelectionActionLimit()
+		return handled
 	}
 
 	override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {

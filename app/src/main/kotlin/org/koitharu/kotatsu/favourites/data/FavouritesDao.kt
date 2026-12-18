@@ -30,6 +30,9 @@ import org.koitharu.kotatsu.list.domain.ListFilterOption
 import org.koitharu.kotatsu.list.domain.ListSortOrder
 import org.koitharu.kotatsu.list.domain.ReadingProgress.Companion.PROGRESS_COMPLETED
 import org.koitharu.kotatsu.list.domain.toOrderBy
+import org.koitharu.kotatsu.local.data.index.LocalMangaIndexEntity
+
+data class FavouriteIndexRow(val id: Long, val initial: String?)
 
 @Dao
 abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
@@ -85,13 +88,6 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 	@Query("SELECT DISTINCT manga.* FROM favourites LEFT JOIN manga ON manga.manga_id = favourites.manga_id WHERE favourites.deleted_at = 0 AND EXISTS(SELECT 1 FROM tags LEFT JOIN manga_tags ON manga_tags.tag_id = tags.tag_id WHERE manga_tags.manga_id = manga.manga_id AND tags.title LIKE :query) LIMIT :limit")
 	abstract suspend fun searchByTag(query: String, limit: Int): List<MangaWithTags>
 
-	fun observeAll(
-		order: ListSortOrder,
-		filterOptions: Set<ListFilterOption>,
-		limit: Int,
-		pinned: List<Long> = emptyList(),
-	): Flow<List<FavouriteManga>> = observeAll(0L, order, filterOptions, limit, pinned)
-
 	@Query("SELECT DISTINCT manga_id FROM favourites WHERE deleted_at = 0 AND category_id IN (SELECT category_id FROM favourite_categories WHERE (`track` = 1 OR download_new_chapters = 1) AND deleted_at = 0)")
 	abstract suspend fun findIdsWithTrackOrNewChaptersDownload(): LongArray
 
@@ -105,15 +101,48 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 	)
 	abstract suspend fun findAll(categoryId: Long): List<FavouriteManga>
 
-	fun observeAll(
+	suspend fun findRandomId(
+		categoryId: Long,
+		filterOptions: Set<ListFilterOption>,
+		maxProgress: Float?,
+		excludeId: Long?,
+	): Long? = findRandomIdImpl(
+		MangaQueryBuilder(TABLE_FAVOURITES, this)
+			.select("favourites.manga_id")
+			.join("LEFT JOIN manga ON favourites.manga_id = manga.manga_id")
+			.where("favourites.deleted_at = 0")
+			.where(
+				if (categoryId != 0L) {
+					"favourites.category_id = $categoryId"
+				} else {
+					"(SELECT show_in_lib FROM favourite_categories WHERE favourite_categories.category_id = favourites.category_id AND favourite_categories.deleted_at = 0) = 1"
+				},
+			)
+			.apply {
+				if (excludeId != null) {
+					where("favourites.manga_id != $excludeId")
+				}
+				if (maxProgress != null) {
+					where("IFNULL((SELECT percent FROM history WHERE history.manga_id = favourites.manga_id AND history.deleted_at = 0), 0) < $maxProgress")
+				}
+				if (categoryId == 0L) {
+					groupBy("favourites.manga_id")
+				}
+			}
+			.filters(filterOptions)
+			.orderBy("RANDOM()")
+			.limit(1)
+			.build(),
+	)
+
+	fun observeIndex(
 		categoryId: Long,
 		order: ListSortOrder,
 		filterOptions: Set<ListFilterOption>,
-		limit: Int,
-		pinned: List<Long> = emptyList(),
-	): Flow<List<FavouriteManga>> = observeAllImpl(
+		pinned: List<Long>,
+	): Flow<List<FavouriteIndexRow>> = observeIndexImpl(
 		MangaQueryBuilder(TABLE_FAVOURITES, this)
-			.select("favourites.*")
+			.select("favourites.manga_id AS id, substr(trim(manga.title), 1, 1) AS initial")
 			.join("LEFT JOIN manga ON favourites.manga_id = manga.manga_id")
 			.where("deleted_at = 0")
 			.where(
@@ -130,7 +159,6 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 				}
 			}
 			.orderBy(getOrderBy(order, pinned))
-			.limit(limit)
 			.build(),
 	)
 
@@ -311,12 +339,14 @@ abstract class FavouritesDao : MangaQueryBuilder.ConditionCallback {
 	@Upsert
 	abstract suspend fun upsert(entity: FavouriteEntity)
 
-	@Transaction
-	@RawQuery(observedEntities = [FavouriteEntity::class])
-	protected abstract fun observeAllImpl(query: SupportSQLiteQuery): Flow<List<FavouriteManga>>
+	@RawQuery(observedEntities = [FavouriteEntity::class, FavouriteCategoryEntity::class, MangaEntity::class, MangaTagsEntity::class, TagEntity::class, LocalMangaIndexEntity::class])
+	protected abstract fun observeIndexImpl(query: SupportSQLiteQuery): Flow<List<FavouriteIndexRow>>
 
 	@RawQuery
 	protected abstract suspend fun findCoversImpl(query: SupportSQLiteQuery): List<Cover>
+
+	@RawQuery
+	protected abstract suspend fun findRandomIdImpl(query: SupportSQLiteQuery): Long?
 
 	@Query("UPDATE favourites SET deleted_at = :deletedAt WHERE manga_id = :mangaId")
 	protected abstract suspend fun setDeletedAt(mangaId: Long, deletedAt: Long)
